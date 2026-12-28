@@ -1,6 +1,7 @@
 // Banche collegate (UniCredit, Revolut) tramite Enable Banking: collegamento, lettura dei movimenti, limiti giornalieri.
 import crypto from 'node:crypto';
 import { accountNames, TAGS } from './tags.js';
+import { prunePending, refreshPending, settleBooked } from './pending.js';
 
 export const BANKS = {
   unicredit: { label: 'UniCredit', match: /unicredit/i, countries: ['IT'] },
@@ -51,28 +52,6 @@ export function purgeOrphans(db) {
     removed++;
   }
   return removed;
-}
-
-
-/**
- * Un movimento in sospeso non ha mai l'identificativo di quello registrato (e, senza identificativo della banca, quello di un sospeso cambia ogni giorno):
- * quando la banca lo registra, il registrato è un movimento nuovo per l'app. Perché le tue scelte non si perdano, un movimento nuovo che somiglia a un
- * sospeso di prima (stesso conto, stesso importo, stesso nome, data vicina) lo «eredita»: tag a mano, nome a mano, ricorrente assegnato e lo stato
- * «già smistato». `old` è l'elenco dei sospesi di prima, ancora presenti nei dati: ogni sospeso si usa una volta sola. Restituisce true se ha ereditato.
- */
-export function inheritChoices(db, t, old) {
-  const same = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
-  const gap = (a, b) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / DAY;
-  const near = old.filter((p) => p.id !== t.id && p.account === t.account && Math.round(p.amount * 100) === Math.round(t.amount * 100)
-    && (same(p.description, t.description) || (t.party && same(p.party, t.party))) && gap(p.date, t.date) <= 14);
-  if (!near.length) return false;
-  const p = near.sort((a, b) => gap(a.date, t.date) - gap(b.date, t.date))[0];
-  old.splice(old.indexOf(p), 1);
-  if (db.overrides[p.id]) { db.overrides[t.id] = db.overrides[p.id]; delete db.overrides[p.id]; }
-  if (db.renames?.[p.id]) { db.renames[t.id] = db.renames[p.id]; delete db.renames[p.id]; }
-  if (db.recurringLinks?.[p.id]) { db.recurringLinks[t.id] = db.recurringLinks[p.id]; delete db.recurringLinks[p.id]; }
-  if (db.unsorted?.[p.id]) { db.unsorted[t.id] = true; delete db.unsorted[p.id]; } // se l'avevi già smistato, il nuovo non torna «da smistare»
-  return true;
 }
 
 
@@ -169,7 +148,8 @@ export function mapTransaction(tx, conn, account, { seen = new Map(), pending = 
   const credit = tx.credit_debit_indicator ? tx.credit_debit_indicator === 'CRDT' : raw > 0;
   // la data è la prima valida fra registrazione, valuta e operazione; un pagamento in sospeso senza data conta dal giorno in cui lo si legge
   let date = day(tx.booking_date) || day(tx.value_date) || day(tx.transaction_date);
-  if (!date && pending) date = day(today);
+  const undated = !date && pending;
+  if (undated) date = day(today);
   if (!date) return null;
   const signed = Math.round((credit ? amount : -amount) * 100) / 100;
   const party = String((credit ? tx.debtor?.name : tx.creditor?.name) ?? '').trim();
@@ -192,6 +172,7 @@ export function mapTransaction(tx, conn, account, { seen = new Map(), pending = 
   if (remittance && remittance !== description) t.remittance = remittance.slice(0, 300);
   if (counterIban) t.counterIban = counterIban;
   if (pending) t.pending = true;
+  if (undated) t.undated = true;
   return t;
 }
 
@@ -217,7 +198,8 @@ export function quota(conn, now = Date.now()) {
 
 /**
  * Legge dalla banca i movimenti (registrati e in sospeso) di tutti i conti e li porta nei dati dell'app.
- * I registrati nuovi si aggiungono; i «in sospeso» di prima si tolgono e si rimettono quelli di adesso: i pagamenti rifiutati spariscono da soli.
+ * I registrati nuovi si aggiungono; i «in sospeso» sono sempre quelli di adesso: i pagamenti rifiutati spariscono da soli, e le scelte fatte su un
+ * sospeso passano al registrato (pending.js).
  */
 export async function syncConnection({ client, db, conn, auto = false, now = Date.now() }) {
   const label = BANKS[conn.bank]?.label ?? conn.bank;
@@ -244,31 +226,22 @@ export async function syncConnection({ client, db, conn, auto = false, now = Dat
     let pendingList = null;
     try { pendingList = await fetchAccount(client, account.apiUid ?? account.uid, isoDay(now - FALLBACK_SYNC_DAYS * DAY), 'PDNG'); } catch { /* sospesi non disponibili: si tengono quelli di prima */ }
 
-    // i sospesi di prima: quando la banca li registra, i registrati ereditano le tue scelte (vedi inheritChoices)
-    const oldPending = Object.values(db.transactions).filter((x) => x.pending && x.account === account.uid);
+    // i registrati nuovi li smisti tu, a meno che siano un sospeso che avevi già smistato (vedi pending.js)
+    const fresh = new Map();
     for (const tx of booked) {
       const t = mapTransaction(tx, conn, account, { seen });
       if (!t || t.date < from) continue;
       report.found++;
-      if (!db.transactions[t.id]) {
-        report.added++;
-        if (!inheritChoices(db, t, oldPending)) (db.unsorted ??= {})[t.id] = true; // nuovo: lo smisti tu (a meno che sia un sospeso che avevi già smistato)
-      }
+      if (!db.transactions[t.id]) { report.added++; fresh.set(t.id, { t, opDate: day(tx.transaction_date) }); }
       db.transactions[t.id] = t;
     }
-    if (pendingList) {
-      const hadPending = new Set(); // i sospesi si rileggono a ogni giro: solo quelli mai visti prima sono da smistare
-      for (const [id, t] of Object.entries(db.transactions)) if (t.pending && t.account === account.uid) { hadPending.add(id); delete db.transactions[id]; }
-      const pseen = new Map();
-      for (const tx of pendingList) {
-        const t = mapTransaction(tx, conn, account, { seen: pseen, pending: true, today: isoDay(now) });
-        if (!t || t.date < from) continue;
-        if (!db.transactions[t.id] && !hadPending.has(t.id) && !inheritChoices(db, t, oldPending)) (db.unsorted ??= {})[t.id] = true; // un sospeso con un nuovo identificativo (cambia ogni giorno se la banca non lo dà) eredita le scelte del precedente
-        db.transactions[t.id] = t;
-        report.pending++;
-      }
-    }
+    const pseen = new Map();
+    const pend = pendingList && [...new Map(pendingList.map((tx) => mapTransaction(tx, conn, account, { seen: pseen, pending: true, today: isoDay(now) }))
+      .filter((t) => t && t.date >= from).map((t) => [t.id, t])).values()];
+    settleBooked(db, account.uid, [...fresh.values()], pend && new Set(pend.map((t) => t.id)), now);
+    if (pend) report.pending += refreshPending(db, account.uid, pend, now);
   }
+  prunePending(db, now);
   applyCutoff(db);
   purgeOrphans(db);
   conn.lastSync = new Date(now).toISOString();

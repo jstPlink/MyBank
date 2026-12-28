@@ -19,6 +19,7 @@ import { UNICREDIT_PARSER, parseFlexia, parseUnicreditAccount, pdfWords } from '
 import { PAYSLIP_PARSER, payslipInfo, readPayslipNet } from './busta.js';
 import { importTransactions, importedVisible, isDocumentIncomeOver } from './import.js';
 import { normalizeNotification } from './notifications.js';
+import { changeChoices, dropPendingOf, findTransaction, unlinkPending } from './pending.js';
 import { defaultReminder, dueFromDay, groupTransactionIds, recurringGroups, recurringOverview, ricorrenteStatus } from './recurring.js';
 import { openStore } from './store.js';
 import { accountNames, BUDGET_TAGS, TAGS } from './tags.js';
@@ -111,23 +112,21 @@ export function createApp({ dir, password = '', publicUrl = '', fetchImpl = fetc
 
   // Tag scelto a mano per un movimento (`null` torna a quello automatico).
   app.put('/api/transactions/:id/tag', wrap(async (req, res) => {
-    const t = db.transactions[req.params.id];
-    if (!t) return bad(res, 'Movimento sconosciuto.', 404);
     const tag = req.body?.tag;
-    if (tag == null || tag === '') delete db.overrides[t.id];
-    else if (TAGS[tag]) db.overrides[t.id] = tag;
-    else return bad(res, 'Tag non valido.');
-    delete db.unsorted[t.id]; // l'hai smistato tu (anche con «automatico»): il movimento non è più «da smistare»
+    if (!findTransaction(db, req.params.id)) return bad(res, 'Movimento sconosciuto.', 404);
+    if (tag != null && tag !== '' && !TAGS[tag]) return bad(res, 'Tag non valido.');
+    changeChoices(db, req.params.id, (m, id) => {
+      if (tag) m.overrides[id] = tag; else delete m.overrides[id];
+      delete m.unsorted[id]; // l'hai smistato tu (anche con «automatico»): il movimento non è più «da smistare»
+    });
     await store.save();
     res.json({ ok: true });
   }));
 
   // Nome scelto a mano per un movimento (vuoto torna al nome della banca). Vale per quel solo movimento e resta anche alle letture successive.
   app.put('/api/transactions/:id/name', wrap(async (req, res) => {
-    const t = db.transactions[req.params.id];
-    if (!t) return bad(res, 'Movimento sconosciuto.', 404);
     const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-    if (name) db.renames[t.id] = name; else delete db.renames[t.id];
+    if (!changeChoices(db, req.params.id, (m, id) => { if (name) m.renames[id] = name; else delete m.renames[id]; })) return bad(res, 'Movimento sconosciuto.', 404);
     await store.save();
     res.json({ ok: true, name });
   }));
@@ -506,13 +505,15 @@ export function createApp({ dir, password = '', publicUrl = '', fetchImpl = fetc
   const linkTransactions = (ids, key) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw new Error('Scegli da 1 a 100 movimenti.');
     for (const id of ids) {
-      const t = db.transactions[id];
+      const t = findTransaction(db, id);
       if (!t || t.amount >= 0) throw new Error('Si assegnano solo uscite esistenti.');
     }
     for (const id of ids) {
-      if (key == null) { delete db.recurringLinks[id]; continue; }
-      db.recurringLinks[id] = key;
-      db.overrides[id] = 'ricorrente';
+      changeChoices(db, id, (m, real) => {
+        if (key == null) { delete m.recurringLinks[real]; return; }
+        m.recurringLinks[real] = key;
+        m.overrides[real] = 'ricorrente';
+      });
     }
   };
   const findGroup = (key) => recurringGroups(db).find((g) => g.key === key);
@@ -620,6 +621,7 @@ export function createApp({ dir, password = '', publicUrl = '', fetchImpl = fetc
     db.recurringManual.splice(i, 1);
     delete db.recurringState[req.params.key];
     for (const [id, k] of Object.entries(db.recurringLinks)) if (k === req.params.key) delete db.recurringLinks[id];
+    unlinkPending(db, req.params.key);
     dropReminder(req.params.key);
     await store.save();
     res.json(recurringState());
@@ -671,6 +673,7 @@ export function createApp({ dir, password = '', publicUrl = '', fetchImpl = fetc
     try { await createClient(bankApp(), fetchImpl).deleteSession(conn.id); } catch { /* la sessione può essere già scaduta */ }
     db.banking.connections = db.banking.connections.filter((c) => c !== conn);
     for (const [id, t] of Object.entries(db.transactions)) if (t.bank === conn.bank && !t.imported) delete db.transactions[id]; // quelli importati da un estratto restano
+    dropPendingOf(db, conn.bank);
     await store.save();
     res.json(bankInfo(req));
   }));

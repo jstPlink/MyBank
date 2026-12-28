@@ -22,6 +22,8 @@ export function openStore(dir) {
   db.notifications ??= [];          // promemoria per il telefono: { id, text, day (1-31), time ('HH:MM'), recurringKey? (il ricorrente a cui è legato) }
   db.recurringState ??= {};         // chiave del ricorrente → { active } scelto a mano
   db.recurringLinks ??= {};         // id del movimento → chiave del ricorrente a cui l'hai assegnato
+  db.heldPending ??= {};            // sospesi che la banca non manda più, in attesa del registrato: id → { t, choices, goneAt } (non contano; vedi pending.js)
+  db.settledPending ??= {};         // sospesi già registrati: id del sospeso → { to (id del registrato), at }
   for (const [id, tag] of Object.entries(db.overrides)) if (tag === 'cibo') db.overrides[id] = 'spesa'; // la sotto categoria «Cibo» non esiste più: quei movimenti tornano in Spesa
   for (const [id, tag] of Object.entries(db.overrides)) if (tag === 'utenze') db.overrides[id] = 'ricorrente'; // il tag «Utenze» non esiste più: quei movimenti diventano «Ricorrente» (da assegnare)
   db.billInfo ??= {};               // percorso del file di una bolletta → { sig, amount, due } letti dal PDF (importo e scadenza)

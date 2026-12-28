@@ -293,8 +293,9 @@ async function loadYear() {
     return `<tr class="m${undef}" data-month="${m.month}"><th scope="row">${MONTHS[m.month - 1]}</th>${cell(m.entrate, 'pos')}${cell(m.uscite, 'neg')}${empty ? '<td class="num zero">–</td>' : `<td class="num ${tone(m.bilancio)}"><b>${money(m.bilancio)}</b></td>`}</tr>`
       + (open ? `<tr class="detail"><td colspan="4">${tags || 'Nessun movimento.'}</td></tr>` : '');
   }).join('');
-  $('#yearTable').innerHTML = `<thead><tr><th>Mese</th><th>Entrate</th><th>Uscite</th><th>Bilancio</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><th>Totale</th><td class="num pos">${money(t.entrate)}</td><td class="num neg">${money(t.uscite)}</td><td class="num ${tone(t.bilancio)}">${money(t.bilancio)}</td></tr></tfoot>`;
+  $('#yearTable').innerHTML = `<thead><tr><th>Mese</th><th>Entrate</th><th>Uscite</th><th>Bilancio</th></tr></thead><tbody>${rows}</tbody>`;
+  // il totale dell'anno sta sotto, in un riquadro a parte con le stesse colonne
+  $('#yearTotal').innerHTML = `<tbody><tr><th scope="row">Totale</th><td class="num pos">${money(t.entrate)}</td><td class="num neg">${money(t.uscite)}</td><td class="num ${tone(t.bilancio)}">${money(t.bilancio)}</td></tr></tbody>`;
 }
 $('#yearSelect').addEventListener('change', (e) => { state.year = Number(e.target.value); loadYear().catch(fail); });
 $('#yearTable').addEventListener('click', (e) => {
@@ -981,7 +982,7 @@ const openExternal = (url) => {
 state.docOpen = {};
 state.staged = {};
 
-// La scheda Documenti: in cima «Da pagare» (bollette e altre spese non ancora spuntate), poi Bollette, Altre spese, Buste paga, Estratti conto e Link.
+// La scheda Documenti: in cima «Da pagare» (bollette e altre spese non ancora spuntate), poi Altre spese, Bollette, Buste paga, Estratti conto e Link.
 // I dati (file delle cartelle, spunte, altre spese) stanno nel server; qui si organizzano (calc.js).
 state.dp = { links: [], bills: null, extras: null, billsAll: false };
 const monthName = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
@@ -1057,7 +1058,7 @@ function renderDocs() {
   };
   const toLoad = (state.dp.mail ?? []).reduce((n, m) => n + (m.inbox?.length ?? 0), 0);
   const linksG = docGroup('links', 'Link', toLoad ? `${toLoad} PDF da caricare` : `${links.filter((l) => l.url && l.key !== 'statements').length} cartelle`, folderBlock('bills', 'Bollette') + folderBlock('payslips', 'Buste paga'), toLoad ? ' red' : '');
-  $('#docGroups').innerHTML = pay + billsG + extraG + paysG + stG + linksG;
+  $('#docGroups').innerHTML = pay + extraG + billsG + paysG + stG + linksG;
   for (const l of links) renderStaged(l.key);
   const f = state.docFiles?.payslips;
   if (f) fillFolder('payslips', f);

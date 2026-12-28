@@ -2,6 +2,12 @@
 
 Ogni push aggiorna la versione (`package.json`) e aggiunge una voce qui, con il tag Git `mybank-vX.Y.Z` (i tag `vX.Y.Z` appartengono alla vecchia app Bilancio).
 
+## 0.56.0
+- **Il tag dato a un pagamento in sospeso resta quando diventa effettivo**: il sospeso si salva con le tue scelte (tag, nome, ricorrente) anche se la banca smette di mandarlo prima del registrato; quando il registrato arriva le prende e il sospeso si scarta. Si riconosce anche con il nome scritto in un altro modo o l'importo ritoccato, e due pagamenti uguali non si scambiano più le scelte. Se l'abbinamento è dubbio il movimento resta «Non definito». Server: `src/pending.js`, `db.heldPending`, `db.settledPending`.
+- **Niente doppioni**: se la banca manda insieme il sospeso e il suo registrato, si conta solo il registrato. Un sospeso mai registrato non conta e si butta dopo 30 giorni.
+- **Storico**: il totale dell'anno sta in un riquadro a parte sotto la tabella dei mesi.
+- **Documenti**: «Altre spese» viene prima di «Bollette».
+
 ## 0.55.1
 - **Caricamento su Seafile in una cartella dentro una libreria**: il file va nel percorso vero della cartella condivisa (letto dalla pagina del link), non più nella radice della libreria, che Seafile rifiutava con l'errore 403. Vale per i documenti e per i PDF presi da Gmail, con link di condivisione e di caricamento.
 - Se Seafile rifiuta un file, l'errore riporta anche il suo motivo.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { finishLink, syncConnection, keepAccountIds, purgeOrphans, inheritChoices } from '../src/banks.js';
+import { finishLink, syncConnection, keepAccountIds, purgeOrphans } from '../src/banks.js';
+import { settleBooked } from '../src/pending.js';
 
 const txs = [
   { transaction_id: 'A1', booking_date: '2026-09-02', credit_debit_indicator: 'DBIT', transaction_amount: { amount: '12.50', currency: 'EUR' }, creditor: { name: 'Bar' } },
@@ -107,8 +108,12 @@ test('un sospeso mai smistato resta da smistare quando viene registrato; sospesi
   const other = { id: 'q', account: 'a', amount: -9, date: '2026-09-10', description: 'Bar Centrale', pending: true };
   db.transactions.q = other; db.overrides.q = 'altro'; db.unsorted = { p: true };
   const booked = { id: 'b', account: 'a', amount: -8, date: '2026-09-11', description: 'Bar Centrale', party: 'Bar Centrale' };
-  assert.equal(inheritChoices(db, booked, [pend, other]), true);
+  db.transactions.b = booked;
+  settleBooked(db, 'a', [{ t: booked }], new Set(), Date.now());
+  assert.equal(db.transactions.p, undefined);
   assert.equal(db.unsorted.b, true);                       // era ancora da smistare: lo resta
   assert.equal(db.overrides.b, undefined);                 // l'importo diverso non lo ha confuso con l'altro sospeso
-  assert.equal(inheritChoices(db, { id: 'z', account: 'a', amount: -50, date: '2026-09-11', description: 'Altro' }, [other]), false);
+  settleBooked(db, 'a', [{ t: { id: 'z', account: 'a', amount: -50, date: '2026-09-11', description: 'Altro' } }], new Set(), Date.now());
+  assert.equal(db.unsorted.z, true);
+  assert.equal(db.overrides.q, 'altro');
 });

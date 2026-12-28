@@ -111,8 +111,12 @@ td.num, th.num { font: 600 var(--fs-sm) var(--f-serif); letter-spacing: -.01em; 
 tbody tr.m { cursor: pointer; }
 tbody tr.m:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 tr.detail td { padding-left: 0; border-bottom: 1px solid var(--hair); }
-tfoot th, tfoot td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 700; padding-top: 14px; }
-tfoot th { color: var(--ink); text-transform: none; letter-spacing: 0; font: 700 var(--fs-md) var(--f-sans); padding-left: 0; text-align: left; }
+/* il totale dell'anno: un riquadro a parte sotto la tabella, con le colonne allineate a quelle dei mesi */
+#yearTable, #yearTotal { table-layout: fixed; }
+#yearTable th:first-child, #yearTotal th:first-child { width: 22%; }
+.ytotal { margin-top: 14px; }
+.ytotal th, .ytotal td { border-bottom: 0; }
+.ytotal tbody th { font-weight: 700; }
 td.zero { color: var(--mute); }
 
 /* tag: quadratino colorato + nome */
@@ -671,7 +675,7 @@ body.glass .card:nth-child(3) { order: -1; grid-column: 1 / -1; background: var(
 body.glass #yearCards .card:nth-child(3) .v { font-size: var(--fs-num); }
 body.glass .tablewrap { border: var(--edge); border-radius: 22px; background: var(--glass); box-shadow: var(--glass-sh); padding: 6px 16px 10px; }
 body.glass thead th { border-bottom: 1px solid var(--hair); }
-body.glass tfoot th, body.glass tfoot td { border-top: 1px solid var(--hair); }
+body.glass .tablewrap.ytotal { padding: 6px 16px; }
 body.glass tbody tr.m:hover { background: rgba(var(--w), .04); }
 body.glass tbody tr.m.undef { background: rgba(240, 196, 25, .10); }
 body.glass tbody tr.m.undef th { color: var(--yellow); }
