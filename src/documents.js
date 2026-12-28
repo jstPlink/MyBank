@@ -82,6 +82,18 @@ export function cleanFileName(raw) {
 }
 
 /**
+ * Il percorso vero della cartella condivisa dentro la libreria (es. «/Casa/Bollette/»): Seafile accetta il file solo se la destinazione coincide.
+ * Le API dei link non lo dicono, ma sta nella pagina del link (`dirPath` nei link di condivisione, `path` in quelli di caricamento); se non si trova vale la radice.
+ */
+async function sharedPath(share, isUploadLink, fetchImpl) {
+  const res = await fetchImpl(`${share.origin}/${isUploadLink ? 'u/d' : 'd'}/${share.token}/`, { headers: { Accept: 'text/html' } }).catch(() => null);
+  if (!res?.ok) return '/';
+  const m = (isUploadLink ? /^\s*path:\s*(['"])(.*?)\1/m : /^\s*dirPath:\s*(['"])(.*?)\1/m).exec(await res.text());
+  const dir = m?.[2].replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))) ?? '';
+  return dir.startsWith('/') ? dir : '/';
+}
+
+/**
  * Carica un file nella cartella con lo stesso link. Seafile lo permette se il link di condivisione ha il permesso di caricamento (…/d/codice/);
  * un link di caricamento (…/u/d/codice/) funziona anch'esso.
  */
@@ -96,10 +108,13 @@ export async function uploadFile(url, name, buffer, fetchImpl = fetch) {
   const link = (await first.json()).upload_link;
   if (!link) throw new Error('Seafile non ha dato un indirizzo di caricamento.');
   const form = new FormData();
-  form.append('parent_dir', '/');
+  form.append('parent_dir', await sharedPath(share, isUploadLink, fetchImpl));
   form.append('file', new Blob([buffer]), name);
   const res = await fetchImpl(`${link}${link.includes('?') ? '&' : '?'}ret-json=1`, { method: 'POST', body: form });
-  if (!res.ok) throw new Error(`Caricamento non riuscito (${res.status}).`);
+  if (!res.ok) {
+    const why = await res.json().then((j) => clean(j?.error), () => ''); // il motivo scritto da Seafile, se c'è
+    throw new Error(`Caricamento non riuscito (${res.status}${why ? `: ${why.slice(0, 150)}` : ''}).`);
+  }
   return true;
 }
 

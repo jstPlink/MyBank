@@ -2,6 +2,10 @@
 
 Ogni push aggiorna la versione (`package.json`) e aggiunge una voce qui, con il tag Git `mybank-vX.Y.Z` (i tag `vX.Y.Z` appartengono alla vecchia app Bilancio).
 
+## 0.55.1
+- **Caricamento su Seafile in una cartella dentro una libreria**: il file va nel percorso vero della cartella condivisa (letto dalla pagina del link), non più nella radice della libreria, che Seafile rifiutava con l'errore 403. Vale per i documenti e per i PDF presi da Gmail, con link di condivisione e di caricamento.
+- Se Seafile rifiuta un file, l'errore riporta anche il suo motivo.
+
 ## 0.55.0
 - **Niente più pannelli a colore pieno**: il riquadro in cima a **Budget** e **Ricorrenti** usa lo stesso vetro con tinta d'accento del Bilancio (scuro e chiaro); tolta la variante pastello (`vt-hl2`) anche dalla scheda di stile.
 - **Tag «Utenze» rimosso** (si usa solo il ricorrente «Utenze»): non è più tra i tag dei movimenti né riga fissa dello Storico; i movimenti che lo avevano diventano «Ricorrente» (da assegnare).

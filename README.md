@@ -167,7 +167,7 @@ Tutte dietro password (cookie o `Authorization: Bearer`), tranne login, versione
 | `GET /api/transactions?year=&month=&tag=&q=&account=&recurring=` | movimenti con tag; `account` = un conto o pocket, `recurring` = i pagamenti di un ricorrente |
 | `PUT /api/transactions/:id/tag` | tag a mano (`null` = automatico) |
 | `PUT /api/transactions/:id/name` | nome a mano di un movimento (`name` vuoto = nome della banca; al massimo 120 caratteri); `GET /api/transactions` lo dà in `customName` |
-| `GET/PUT /api/documents`, `GET/POST /api/documents/:key/files` | il LINK delle tre cartelle (`payslips`, `statements`, `bills`), l'elenco dei file letto da Seafile e il caricamento di un file (corpo = file, `?name=`) |
+| `GET/PUT /api/documents`, `GET/POST /api/documents/:key/files` | il LINK delle tre cartelle (`payslips`, `statements`, `bills`), l'elenco dei file letto da Seafile e il caricamento di un file (corpo = file, `?name=`); il file va nel percorso vero della cartella condivisa, letto dalla pagina del link |
 | `GET /api/bills`, `PUT /api/bills/paid` | le bollette della cartella (tipo, mese, scadenza e importo letti dal PDF, `paid`) e la spunta «pagata» (anche l'importo corretto) |
 | `GET /api/mail`, `PUT/DELETE /api/mail/:key`, `POST /api/mail/:key/sync` | Gmail per cartella (`bills`, `payslips`): indirizzo, password per app (mai restituita), mittente; lettura delle mail con PDF (che restano «da caricare»: `inbox`), `POST /api/mail/:key/inbox/:id/upload` (con `name`) per caricarli su Seafile e `DELETE …/inbox/:id` per scartarli |
 | `PUT /api/bills/share` | la quota (percentuale 1-100) che si paga delle bollette, una sola per tutte le forniture (`share` in `GET /api/bills`) |

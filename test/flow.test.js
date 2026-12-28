@@ -524,6 +524,20 @@ async function fakeSeafile() {
       ] });
     }
     if (url.pathname === "/api/v2.1/share-links/ABC123/upload/") return json({ upload_link: `http://${req.headers.host}/seafhttp/upload-api/xyz` });
+    // una cartella dentro una libreria: il percorso vero sta nella pagina del link (scritto come fa Seafile) e il caricamento lo pretende uguale
+    if (url.pathname === "/d/SUB1/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<script>\n            dirName: 'Bollette',\n            dirPath: '/Casa \\u002D L\\u0027Aquila/Bollette/',\n            relativePath: '/',\n</script>"); }
+    if (url.pathname === "/u/d/SUB2/") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<script>\n    dirName: \"Bollette\",\n    path: \"/Casa \\u002D L\\u0027Aquila/Bollette/\"\n</script>"); }
+    if (["/api/v2.1/share-links/SUB1/upload/", "/api/v2.1/share-links/SUB3/upload/", "/api/v2.1/upload-links/SUB2/upload/"].includes(url.pathname)) return json({ upload_link: `http://${req.headers.host}/seafhttp/upload-api/sub` });
+    if (url.pathname === "/seafhttp/upload-api/sub" && req.method === "POST") {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("latin1");
+        if (!body.includes("name=\"parent_dir\"\r\n\r\n/Casa - L'Aquila/Bollette/\r\n")) return json({ error: "Parent dir doesn't match." }, 403);
+        uploads.push(body); json([{ name: "ok" }]);
+      });
+      return;
+    }
     if (url.pathname === "/api/v2.1/share-links/NOUP/upload/") return json({ error_msg: "Permission denied." }, 403);
     if (url.pathname === "/d/ABC123/files/" && url.searchParams.get("dl") === "1") { downloads.push(url.searchParams.get("p")); res.writeHead(200, { "Content-Type": "application/pdf" }); return res.end(Buffer.from("%PDF-finto " + url.searchParams.get("p"))); }
     if (url.pathname === "/seafhttp/upload-api/xyz" && req.method === "POST") {
@@ -582,9 +596,17 @@ test("documenti: tre cartelle online (elenco dei file, apertura su Seafile, cari
   const denied = await up("a.pdf", Buffer.from("x"), "bills"); // il link non ha il permesso di caricamento
   assert.equal(denied.status, 400);
   assert.match((await denied.json()).error, /non permette di caricare/);
+  // cartella dentro una libreria: si carica nel suo percorso vero, con un link di condivisione o di caricamento
+  for (const link of ["d/SUB1", "u/d/SUB2"]) {
+    await api("PUT", "/api/documents", { bills: { url: `${sf.base}/${link}/` } });
+    assert.equal((await up("Gas 2026.11.pdf", Buffer.from("x"), "bills")).status, 200, link);
+  }
+  assert.equal(sf.uploads.length, 3);
+  await api("PUT", "/api/documents", { bills: { url: `${sf.base}/d/SUB3/` } }); // la pagina del link non risponde: l'errore riporta il motivo di Seafile
+  assert.match((await (await up("a.pdf", Buffer.from("x"), "bills")).json()).error, /403: Parent dir doesn't match/);
   await api("PUT", "/api/documents", { bills: { url: "" } });
   assert.equal((await up("a.pdf", Buffer.from("x"), "bills")).status, 400); // nessun link
-  assert.equal(sf.uploads.length, 1);
+  assert.equal(sf.uploads.length, 3);
 });
 
 test("importazione da estratto conto: restano anche prima della data di inizio, non si duplicano, non toccano i mesi letti dalla banca", async (t) => {
